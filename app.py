@@ -352,6 +352,7 @@ local_device_state = local_device.LocalDevice(
 # it, or /socket.io/ traffic would bypass every check. See request_guard.py.
 import request_guard
 import pairing
+import nomad_link as _nomad_link_mod
 import status_button
 import device_identity
 import audit_log
@@ -893,7 +894,7 @@ def _pair_kind(data):
 def _pair_response(client_id, token, kind, extra=None):
     """Browsers get an HttpOnly cookie; native apps get the token itself."""
     body = {"ok": True, "client_id": client_id, "csrf": pairing.csrf_for(pairing._hash(token))}
-    if kind in ("android", "ios"):
+    if kind in ("android", "ios", "nomad"):
         body["token"] = token
     body.update(extra or {})
     resp = jsonify(body)
@@ -3444,6 +3445,7 @@ def _factory_reset_local_state():
             pass
         except OSError as exc:
             problems.append(f"{os.path.basename(path)}: {exc.strerror}")
+    nomad_links.clear()
     shutil.rmtree(atlas_paths.BACKUP_DIR, ignore_errors=True)
     updates.forget()
     out, rc = atlas_helper.run("net.forget_all", timeout=60)
@@ -4320,6 +4322,7 @@ def _start_hotspot_with_saved_config():
     )
     if rc != 0:
         return {"ok": False, "error": out or "Failed to start hotspot"}
+    _nomad_announce(ssid, password, hotspot=True, ip="10.42.0.1", wait=0)
     return {"ok": True, "ssid": ssid}
 
 
@@ -4719,6 +4722,87 @@ def api_wifi_networks():
     networks.sort(key=lambda n: (-int(n["in_use"]), -n["signal"]))
     return jsonify({"networks": networks})
 
+# ------------------------------------------------------------------ API: NOMAD handheld
+def _client_role_is_owner(client_id):
+    return pairing.owner_id() == client_id
+
+
+def _client_is_active(client_id):
+    return any(c["id"] == client_id for c in pairing.list_clients())
+
+
+nomad_links = _nomad_link_mod.NomadLink(
+    os.path.join(atlas_paths.DATA_DIR, "nomad_links.json"), _client_is_active, _client_role_is_owner,
+    send_mesh=lambda node, data: mesh.send_private(node, data) if mesh else None)
+
+
+def _nomad_client():
+    client = request.environ.get("atlas.client")
+    return client if client and client.get("kind") == "nomad" else None
+
+
+@app.route("/api/nomad/register", methods=["POST"])
+@limiter.limit("20 per minute")
+def api_nomad_register():
+    client = _nomad_client()
+    if not client:
+        return jsonify({"ok": False, "code": "not_nomad"}), 403
+    body = nomad_links.register(client["id"], (request.get_json(silent=True) or {}).get("node_id", ""))
+    resp = jsonify(dict(body, ok=True, atlas_node=mesh.node_id_str() if mesh else ""))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/nomad/next")
+@limiter.limit("60 per minute")
+def api_nomad_next():
+    client = _nomad_client()
+    if not client:
+        return jsonify({"ok": False, "code": "not_nomad"}), 403
+    nomad_links.seen(client["id"])
+    try:
+        after = int(request.args.get("after", 0))
+    except ValueError:
+        after = 0
+    # threading.Condition would block the gevent hub, so wait in short sleeps.
+    end = time.monotonic() + 25
+    net = nomad_links.next_network(client["id"], after, timeout=0)
+    while net is None and time.monotonic() < end:
+        atlas_blocking.sleep(0.4)
+        nomad_links.seen(client["id"])
+        net = nomad_links.next_network(client["id"], after, timeout=0)
+    resp = jsonify({"ok": True, "network": net})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/nomad/ack", methods=["POST"])
+def api_nomad_ack():
+    client = _nomad_client()
+    if not client:
+        return jsonify({"ok": False, "code": "not_nomad"}), 403
+    nomad_links.ack(client["id"], (request.get_json(silent=True) or {}).get("seq", 0))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/nomad/<client_id>/share", methods=["PUT"])
+def api_nomad_share(client_id):
+    """The primary user lets a NOMAD follow Atlas to new Wi-Fi networks (or stops it)."""
+    refused = _owner_only()
+    if refused:
+        return refused
+    ok = nomad_links.set_share(client_id, bool((request.get_json(silent=True) or {}).get("share_wifi")))
+    return jsonify({"ok": ok}), (200 if ok else 404)
+
+
+def _nomad_announce(ssid, psk, hotspot=False, ip="", wait=4.0):
+    """Never lets the handheld's link break Atlas's own Wi-Fi switch."""
+    try:
+        atlas_blocking.call(nomad_links.announce, ssid, psk, hotspot=hotspot, ip=ip, wait=wait)
+    except Exception as exc:
+        logger.warning("NOMAD handoff failed: %s", exc)
+
+
 @app.route("/api/wifi/connect", methods=["POST"])
 @limiter.limit("10 per minute")
 def api_wifi_connect():
@@ -4755,6 +4839,7 @@ def api_wifi_connect():
         )
 
         def _run_background_connect():
+            _nomad_announce(ssid, password)          # while NOMAD can still hear us
             with _WIFI_OPS_LOCK:
                 result = _perform_wifi_connect(ssid, password=password, stop_hotspot=stop_hotspot, require_online=True)
             _set_wifi_switch_state(
@@ -4764,6 +4849,8 @@ def api_wifi_connect():
                 message=result.get("message") or result.get("error") or "",
                 result=result,
             )
+            if not result.get("ok") and not result.get("hotspotRestored"):
+                atlas_blocking.call(nomad_links.rollback)
             if result.get("ok"):
                 logger.info("Background Wi-Fi setup joined %s (limited=%s)", ssid, result.get("limited"))
             else:
@@ -4788,6 +4875,7 @@ def api_wifi_connect():
             "message": f"Atlas is switching to {ssid}. If it cannot connect, it will fall back to hotspot mode.",
         })
 
+    _nomad_announce(ssid, password)
     with _WIFI_OPS_LOCK:
         result = _perform_wifi_connect(ssid, password=password, stop_hotspot=stop_hotspot, require_online=True)
     _set_wifi_switch_state(
@@ -4798,6 +4886,8 @@ def api_wifi_connect():
         result=result,
     )
     if not result.get("ok"):
+        if not result.get("hotspotRestored"):
+            atlas_blocking.call(nomad_links.rollback)
         return jsonify(result), 500
     return jsonify(result)
 
@@ -5104,6 +5194,7 @@ def main():
     gps_baud = args.gps_baud or int(settings.get("gps_baud", 9600))
 
     mesh = MeshManager(port=mesh_port, socketio=socketio)
+    mesh.private_handler = nomad_links.on_mesh
 
     # Kill switch: if /atlas_data/atlas-control/data/mesh_disabled exists,
     # don't try to talk to the radio. The Heltec V4 firmware can spew

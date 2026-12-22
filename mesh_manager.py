@@ -1074,6 +1074,8 @@ class MeshManager:
                 self._handle_nodeinfo(packet, decoded, from_id)
             elif portnum == "NEIGHBORINFO_APP":
                 self._handle_neighbor(packet, decoded, from_id)
+            elif portnum in ("PRIVATE_APP", 256) and self.private_handler:
+                self.private_handler(from_id, bytes(decoded.get("payload") or b""))
 
             found = False
             if self.interface and self.interface.nodes:
@@ -1293,6 +1295,18 @@ class MeshManager:
                 })
 
     # ------------------------------------------------------------------ send message
+    private_handler = None              # set by app.py: NOMAD's sealed questions
+
+    def node_id_str(self):
+        return self._node_id_str()
+
+    def send_private(self, destination, data):
+        """A sealed NOMAD answer, as a direct message on the private port."""
+        if not HAS_MESHTASTIC or not self.interface:
+            return False
+        self.interface.sendData(data, destinationId=destination, portNum=portnums_pb2.PortNum.PRIVATE_APP, wantAck=True)
+        return True
+
     def send_message(self, text, destination=None, channel=0):
         if not HAS_MESHTASTIC or not self.interface:
             logger.warning("Cannot send — not connected")

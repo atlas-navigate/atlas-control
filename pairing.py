@@ -43,7 +43,7 @@ import device_identity
 COOKIE = "atlas_client"
 COOKIE_MAX_AGE = 10 * 365 * 24 * 3600          # Max-Age, not Expires: the clock may be wrong
 REQUEST_TTL = 180
-KINDS = {"browser", "android", "ios", "tracker"}
+KINDS = {"browser", "android", "ios", "tracker", "nomad"}
 # Protocol the apps speak. 2: button colour + primary user; no hotspot proof.
 VERSION = 2
 

@@ -4,6 +4,8 @@ flask-limiter>=3.5.0
 meshtastic>=2.7,<2.8
 pyserial==3.5
 pynmea2>=1.18.0,<2.0
+# PyNaCl: seals the NOMAD handheld's mesh answers (nomad_link.py).
+pynacl>=1.5,<2
 # cffi: required by PyNaCl (meshtastic's crypto). Was missing on the box and
 # flagged by `pip check`; pin a floor so fresh installs always pull it.
 cffi>=1.16
