@@ -1095,7 +1095,7 @@ def api_pair_revoke(client_id):
         refused = _owner_only()
         if refused:
             return refused
-    elif pairing.is_owner(me) and len(pairing.list_clients()) > 1:
+    elif _client_role_is_owner(me["id"]) and len(pairing.list_clients()) > 1:
         return jsonify({"ok": False, "code": "primary_last",
                         "error": "Make another device the primary user first."}), 409
     ok = pairing.revoke(client_id)
@@ -4738,7 +4738,7 @@ nomad_links = _nomad_link_mod.NomadLink(
 
 def _nomad_client():
     client = request.environ.get("atlas.client")
-    return client if client and client.get("kind") == "nomad" else None
+    return client if client and client.get("kind") == "nomad" and not client.get("view") else None
 
 
 @app.route("/api/nomad/register", methods=["POST"])
@@ -4774,6 +4774,35 @@ def api_nomad_next():
     resp = jsonify({"ok": True, "network": net})
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.route("/api/nomad/view/open")
+@limiter.limit("30 per minute")
+def api_nomad_view_open():
+    """nginx asks this before it lets a NOMAD through to nomad_view.py (auth_request)."""
+    client = _nomad_client()
+    if not client:
+        return jsonify({"ok": False, "code": "not_nomad"}), 403
+    resp = Response(status=204)
+    resp.headers["X-Atlas-View"] = pairing.open_view(client)
+    resp.headers["X-Atlas-View-Client"] = client["id"]
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/nomad/view/wait")
+@limiter.limit("60 per minute")
+def api_nomad_view_wait():
+    """Held open by nomad_view.py: keeps the view session, and answers at once when it ends."""
+    client = request.environ.get("atlas.client")
+    if not client or not client.get("view"):
+        return jsonify({"ok": False, "code": "not_a_view"}), 403
+    end = time.monotonic() + 25
+    while pairing.renew_view(client):
+        if time.monotonic() > end:
+            return jsonify({"ok": True})
+        atlas_blocking.sleep(0.25)
+    return jsonify({"ok": False, "code": "view_ended"}), 410
 
 
 @app.route("/api/nomad/ack", methods=["POST"])

@@ -31,6 +31,7 @@
 # ║    10 storage     /atlas_data and the dataset builders                   ║
 # ║    20 packages    system packages (only the missing ones)                ║
 # ║    30 swap        zram + disk swap (the release's own files)             ║
+# ║    35 nomad-view  the browser that shows Atlas on a NOMAD handheld       ║
 # ║    40 builder-venv  the dataset builders' Python environment             ║
 # ║    50 ollama      Ollama (the tested version) + Atlas's settings for it  ║
 # ║    55 uart        Jetson UART1 DMA fix for the 40-pin mesh radio         ║

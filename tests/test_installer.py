@@ -115,6 +115,9 @@ case "$1" in
 esac
 '''
 
+VIEW_BUILD = re.search(r'VIEW_BUILD="([\d.]+)"',
+                       open(os.path.join(REPO, "tools/install/stages/35-nomad-view.sh")).read()).group(1)
+
 STUBS = ("systemctl", "apt-get", "dpkg", "swapon", "swapoff", "mkswap", "dd", "sysctl", "modprobe", "ollama",
          "osrm-routed", "osrm-extract", "osrm-partition", "osrm-customize", "curl", "wget", "chown", "useradd",
          "usermod", "rsync", "nmcli", "osmium", "smartctl", "bluetoothctl", "sudo", "dtc", "ldconfig", "sleep")
@@ -159,6 +162,7 @@ class Unit:
         self._write(os.path.join(app, "pmtiles"), "#!/bin/sh\n", 0o755)
         self._write(os.path.join(app, "venv/bin/python3"), "#!/bin/sh\nexit 0\n", 0o755)
         self._write(r("/usr/local/share/osrm/profiles/car.lua"), "")
+        self._write(r(f"/opt/atlas/browser/{VIEW_BUILD}/chrome-headless-shell"), "", 0o755)
         os.makedirs(r("/usr/local/share/osrm/profiles/lib"))
         self.bundle = os.path.join(self.tmp, "release")
         self._write(os.path.join(self.bundle, "atlas-release.json"), json.dumps({"version": "1.2.3", "seq": 5}))
@@ -315,6 +319,21 @@ class InstallerTests(unittest.TestCase):
         installs = [c for c in r.calls if c[:2] == ["apt-get", "install"]]
         self.assertEqual(len(installs), 1)
         self.assertEqual(installs[0][-2:], ["osmium-tool", "sqlite3"])
+
+    def test_the_browser_for_nomad_is_optional_but_never_a_wrong_file(self):
+        u = self.u
+        browser = u.p(f"/opt/atlas/browser/{VIEW_BUILD}")
+        shutil.rmtree(browser)
+        r = u.run("--only", "35")                              # no Internet: Atlas installs without it, and says so
+        self.assertOk(r)
+        self.assertIn("a NOMAD handheld can't show Atlas's page yet", r.out)
+        self.assertFalse(os.path.lexists(u.p("/opt/atlas/browser/chrome-headless-shell")))
+        os.unlink(os.path.join(u.bin, "wget"))
+        u._write(os.path.join(u.bin, "wget"), '#!/bin/sh\necho "something else" > "$3"\n', 0o755)
+        r = u.run("--only", "35")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not the expected file", r.out)
+        self.assertFalse(os.path.exists(browser))
 
     def test_unknown_state_is_refused_before_any_work(self):
         r = self.u.run("--states", "MD XX")

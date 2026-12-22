@@ -22,3 +22,6 @@ Pillow>=10.0
 numpy>=1.26,<3
 psutil>=5.9,<8
 PyPubSub>=4.0.3,<5
+# Runs Atlas's page for a NOMAD handheld (nomad_view.py). Each version works
+# with one browser build: change tools/install/stages/35-nomad-view.sh with it.
+playwright==1.66.0

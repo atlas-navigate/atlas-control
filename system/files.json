@@ -8,6 +8,12 @@
       "template": true
     },
     {
+      "src": "systemd/atlas-nomad-view.service",
+      "dst": "/etc/systemd/system/atlas-nomad-view.service",
+      "mode": "0644",
+      "kind": "systemd"
+    },
+    {
       "src": "systemd/atlas-helper.socket",
       "dst": "/etc/systemd/system/atlas-helper.socket",
       "mode": "0644",
@@ -217,6 +223,7 @@
     "atlas-firstboot.service",
     "atlas-firewall.service",
     "atlas-control.service",
+    "atlas-nomad-view.service",
     "zram-swap.service"
   ],
   "remove": [

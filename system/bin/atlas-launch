@@ -14,4 +14,5 @@ if [ -z "$R" ] || [ ! -x "$R/venv/bin/python3" ]; then
 fi
 cd "$R"
 # -E: ignore PYTHON* environment variables; -s: no user site-packages.
-exec "$R/venv/bin/python3" -E -s "$R/app.py" "$@"
+# ATLAS_PROGRAM: another program of the same release (atlas-nomad-view.service).
+exec "$R/venv/bin/python3" -E -s "$R/${ATLAS_PROGRAM:-app.py}" "$@"

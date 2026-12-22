@@ -173,6 +173,9 @@ def lookup(token):
     if not token or len(token) > 200:
         return None
     th = _hash(token)
+    view = _view_client(th)
+    if view:
+        return view
     now = time.monotonic()
     with _lock:
         hit = _cache.get(th)
@@ -194,6 +197,48 @@ def lookup(token):
     return client
 
 
+# ── a NOMAD's view of Atlas ──────────────────────────────────────────────
+# nomad_view.py shows Atlas's own page on a NOMAD handheld, in a browser that
+# runs here. That browser signs in with a view session: it stands for that
+# NOMAD's own paired client, always as a member (even if the NOMAD is the
+# primary user), lives in memory only, and ends when it is no longer renewed
+# or the NOMAD is removed. NOMAD's own token never reaches the browser.
+VIEW_TTL = 90
+_views = {}                     # client id -> {"token", "hash", "name", "ends"}
+
+
+def open_view(client):
+    """The view session token of a paired NOMAD: the running one, or a new one."""
+    now = time.monotonic()
+    with _lock:
+        view = _views.get(client["id"])
+        if not view or view["ends"] <= now:
+            token = secrets.token_urlsafe(32)
+            view = _views[client["id"]] = {"token": token, "hash": _hash(token), "name": client["name"]}
+        view["ends"] = now + VIEW_TTL
+        return view["token"]
+
+
+def renew_view(client):
+    """Keep a view session. False once it has ended."""
+    with _lock:
+        view = _views.get(client["id"])
+        if not view or view["hash"] != client["token_hash"] or view["ends"] <= time.monotonic():
+            return False
+        view["ends"] = time.monotonic() + VIEW_TTL
+        return True
+
+
+def _view_client(token_hash):
+    now = time.monotonic()
+    with _lock:
+        for client_id, view in _views.items():
+            if view["ends"] > now and hmac.compare_digest(view["hash"], token_hash):
+                return {"id": client_id, "name": view["name"], "kind": "nomad", "role": MEMBER, "view": True,
+                        "created": 0, "last_seen": 0, "token_hash": token_hash}
+    return None
+
+
 def list_clients():
     owner_id()                       # repair a missing primary before showing roles
     rows = db.get_db().execute(
@@ -208,6 +253,7 @@ def revoke(client_id):
     conn.commit()
     with _lock:
         _cache.clear()
+        _views.pop(client_id, None)
     return cur.rowcount > 0
 
 
@@ -218,6 +264,7 @@ def revoke_all():
     conn.commit()
     with _lock:
         _cache.clear()
+        _views.clear()
         _color["requests"].clear()
         _color["press_until"] = 0.0
 
