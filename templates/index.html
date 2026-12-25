@@ -11557,7 +11557,8 @@ function ConnectedDevicesSection() {
   }, []);
   const SL = {fontSize:11,fontWeight:700,color:'var(--text-muted)',textTransform:'uppercase',letterSpacing:'0.08em',marginBottom:12};
   const muted = {fontSize:12,color:'var(--text-muted)'};
-  const kindLabel = { browser: 'Browser', android: 'Android app', ios: 'iPhone app', tracker: 'Location sharing' };
+  const kindLabel = { browser: 'Browser', android: 'Android app', ios: 'iPhone app', tracker: 'Location sharing', nomad: 'NOMAD handheld' };
+  const shareWifi = (c, on) => api.put(`/api/nomad/${c.id}/share`, {share_wifi: on}).then(load).catch(load);
   const remove = (c) => api.del(`/api/pair/clients/${c.id}`).then(() => {
     setConfirm(null);
     if (c.this) window.location.reload(); else load();
@@ -11585,6 +11586,12 @@ function ConnectedDevicesSection() {
                   border:'1px solid var(--border)',color:'var(--text-secondary)',textTransform:'uppercase',letterSpacing:'0.05em'}}>Primary user</span>}
               </div>
               <div style={muted}>{kindLabel[c.kind] || c.kind}{c.last_seen ? ` · last used ${new Date(c.last_seen * 1000).toLocaleDateString()}` : ''}</div>
+              {amPrimary && c.role !== 'owner' && typeof c.share_wifi === 'boolean' && (
+                <label style={{display:'flex',alignItems:'center',gap:8,marginTop:6,fontSize:12,cursor:'pointer'}}>
+                  <input type="checkbox" checked={c.share_wifi} onChange={e => shareWifi(c, e.target.checked)}/>
+                  Follow Atlas to new Wi-Fi networks. Atlas gives it their passwords.
+                </label>
+              )}
             </div>
             {confirm === c.id ? (
               <>

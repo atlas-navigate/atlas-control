@@ -1083,7 +1083,13 @@ def api_pair_deny(request_id):
 @app.route("/api/pair/clients")
 def api_pair_clients():
     me = request.environ["atlas.client"]["id"]
-    return jsonify([dict(c, this=(c["id"] == me)) for c in pairing.list_clients()])
+    rows = []
+    for c in pairing.list_clients():
+        row = dict(c, this=(c["id"] == me))
+        if c["kind"] == "nomad":
+            row["share_wifi"] = nomad_links.shares(c["id"])
+        rows.append(row)
+    return jsonify(rows)
 
 
 @app.route("/api/pair/clients/<client_id>", methods=["DELETE"])

@@ -107,6 +107,11 @@ class NomadLink:
             self._save()
             return {"key": link["key"], "mesh_id": _mesh_id(client_id).hex(), "share_wifi": self._allowed(client_id), "seq": self._state["seq"]}
 
+    def shares(self, client_id):
+        """May this NOMAD follow Atlas to new Wi-Fi networks? None: it has not connected yet, so there is nothing to switch."""
+        with self._cv:
+            return self._allowed(client_id) if client_id in self._state["links"] else None
+
     def set_share(self, client_id, on):
         with self._cv:
             link = self._state["links"].get(client_id)

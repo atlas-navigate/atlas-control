@@ -113,7 +113,7 @@ def test_state_is_private_survives_restart_and_clears(link):
 
 
 # ── through the real app: pair, register, follow a switch ────────────────
-from test_pairing import PairingTestBase  # noqa: E402
+from test_pairing import BASE, ENV, PairingTestBase  # noqa: E402
 
 
 class NomadApiTests(PairingTestBase):
@@ -128,6 +128,22 @@ class NomadApiTests(PairingTestBase):
         net = self.get(f"/api/nomad/next?after={reg['seq']}", headers=h).get_json()["network"]
         self.assertEqual((net["ssid"], net["psk"], net["kind"]), ("Cabin WiFi", "hunter2hunter2", 0))
         self.assertTrue(self.post("/api/nomad/ack", headers=h, json={"seq": net["seq"]}).get_json()["ok"])
+
+    def test_the_primary_user_lets_a_nomad_follow(self):
+        csrf = {"X-Atlas-CSRF": self.pair_browser()["csrf"]}    # first device = primary user
+        client_id, token = self.app.pairing._issue("NOMAD", "nomad", "test")[:2]
+        row = lambda: next(c for c in self.get("/api/pair/clients").get_json() if c["id"] == client_id)
+        self.assertIsNone(row()["share_wifi"])                 # it has not connected yet
+        nomad = self.app.app.test_client(use_cookies=False)
+        h = {"Authorization": "Bearer " + token}
+        nomad.post("/api/nomad/register", headers=h, json={}, base_url=BASE, environ_base=ENV)
+        self.assertIs(row()["share_wifi"], False)
+        for on in (True, False):
+            r = self.client.put(f"/api/nomad/{client_id}/share", json={"share_wifi": on}, headers=csrf, base_url=BASE, environ_base=ENV)
+            self.assertTrue(r.get_json()["ok"])
+            self.assertIs(row()["share_wifi"], on)
+        r = nomad.put(f"/api/nomad/{client_id}/share", headers=h, json={"share_wifi": True}, base_url=BASE, environ_base=ENV)
+        self.assertEqual(r.status_code, 403)                   # never by itself
 
     def test_other_devices_cannot_read_networks(self):
         self.pair_browser()

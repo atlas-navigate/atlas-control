@@ -64,6 +64,10 @@ once) and can hand the role to another device (**Make primary**); it can't
 remove itself while other devices remain. Other devices can remove only
 themselves.
 
+A paired NOMAD has a switch there: **Follow Atlas to new Wi-Fi networks**. It is
+off until the primary user turns it on, because Atlas then gives that NOMAD the
+passwords of the networks it moves to.
+
 Lost the primary user's phone? Hold the Atlas button for 15 seconds (below).
 That erases Atlas's data; the next device pairs with the button again.
 
